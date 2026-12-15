@@ -6,6 +6,10 @@ Agent skill for Claude Code: say "happy new year" and get terminal fireworks wit
 
 **Topics:** `agent-skills` · `claude-code` · `claude-skill` · `skills-sh` · `new-year` · `happy-new-year` · `fireworks` · `terminal-animation` · `ascii-art` · `nodejs`
 
+## Demo
+
+![Terminal fireworks demo](demo.gif)
+
 ## Install
 
 ```bash
