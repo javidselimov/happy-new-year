@@ -2,19 +2,44 @@
 // Terminal fireworks + "HAPPY NEW YEAR" banner. Zero dependencies.
 // Default: opens a new terminal window and returns at once (one short line of output).
 // --play: play the animation in the current terminal.  --name <n>: personal greeting.
+// Without --name, the first name is read locally from git config, the OS account's full name
+// or the login name. It is only shown on screen; nothing leaves the machine.
 'use strict';
 const { spawn, spawnSync } = require('child_process');
+const os = require('os');
 
 const args = process.argv.slice(2);
 const ni = args.indexOf('--name');
-const name = ni >= 0 && args[ni + 1] ? args[ni + 1].replace(/["'`$\\]/g, '').slice(0, 40) : '';
+const name = ni >= 0 && args[ni + 1] ? args[ni + 1].replace(/["'`$\\]/g, '').slice(0, 40)
+  : args.includes('--play') ? '' : detectName();
 const now = new Date();
-const year = now.getMonth() >= 10 ? now.getFullYear() + 1 : now.getFullYear();
+// January–July: the year that has just begun. August–December: the coming year.
+const year = now.getMonth() >= 7 ? now.getFullYear() + 1 : now.getFullYear();
 
 if (args.includes('--play')) animate();
-else if (launch()) console.log('Fireworks window opened.');
+else if (launch()) console.log(`Fireworks window opened${name ? ` for ${name}` : ''}.`);
 else if (process.stdout.isTTY) animate();
 else console.log(`No GUI terminal found. Run in a terminal: node "${__filename}" --play`);
+
+// First word of a real-looking name: letters only, 2–20 chars. Handles like "dev42" are skipped.
+function detectName() {
+  const sh = (cmd, a) => {
+    try { return spawnSync(cmd, a, { encoding: 'utf8', windowsHide: true, timeout: 2000 }).stdout || ''; } catch (_) { return ''; }
+  };
+  let user = '';
+  try { user = os.userInfo().username; } catch (_) { /* no account info */ }
+  const candidates = [sh('git', ['config', 'user.name'])];
+  if (process.platform === 'darwin') candidates.push(sh('id', ['-F']));
+  else if (process.platform !== 'win32' && user) candidates.push((sh('getent', ['passwd', user]).split(':')[4] || '').split(',')[0]);
+  candidates.push(user);
+  for (const c of candidates) {
+    const w = String(c).trim().split(/[\s._-]+/)[0];
+    if (/^\p{L}{2,20}$/u.test(w) && !/^(root|admin|administrator|user|guest|ubuntu|runner|pi|owner)$/i.test(w)) {
+      return w[0].toUpperCase() + w.slice(1);
+    }
+  }
+  return '';
+}
 
 function launch() {
   const node = process.execPath, self = __filename;
@@ -81,7 +106,7 @@ function animate() {
     return Array(k).fill(row);
   });
   const words = ['HAPPY', 'NEW YEAR', String(year)];
-  const wish = name ? `Happy New Year, ${name}!` : 'Wishing you a bright and happy year ahead!';
+  const wish = `Happy New Year, ${name || 'Friend'}!`;
   const FPS = 20, BANNER_AT = 4 * FPS, END_AT = 12 * FPS;
   let rockets = [], sparks = [], t = 0;
 
