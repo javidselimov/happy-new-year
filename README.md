@@ -1,7 +1,5 @@
 # happy-new-year
 
-![Happy 2027](happy.jpeg)
-
 Agent skill for Claude Code: say "happy new year" and get terminal fireworks with a rainbow **HAPPY NEW YEAR** banner. A new terminal window opens with the show, then Claude greets you.
 
 **Topics:** `agent-skills` · `claude-code` · `claude-skill` · `skills-sh` · `new-year` · `happy-new-year` · `fireworks` · `terminal-animation` · `ascii-art` · `nodejs`
