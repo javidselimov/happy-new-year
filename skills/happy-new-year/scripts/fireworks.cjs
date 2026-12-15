@@ -21,19 +21,34 @@ function launch() {
   const fwd = name ? ` --name "${name}"` : '';
   try {
     if (process.platform === 'win32') {
-      spawn('cmd.exe', ['/c', `start "Happy New Year" "${node}" "${self}" --play${fwd}`],
-        { stdio: 'ignore', windowsVerbatimArguments: true, windowsHide: true }).unref();
-      return true;
+      // spawnSync: `start` returns at once; an async, unref'd spawn can be killed before it opens the window.
+      // Windows Terminal (wt) opens in true fullscreen; the classic console opens maximized.
+      const hasWt = spawnSync('where', ['wt'], { stdio: 'ignore', windowsHide: true }).status === 0;
+      const run = `"${node}" "${self}" --play${fwd}`;
+      const cmd = hasWt ? `start "" wt -w new -F --title "Happy New Year" ${run}` : `start "Happy New Year" /max ${run}`;
+      const r = spawnSync('cmd.exe', ['/c', cmd], { stdio: 'ignore', windowsVerbatimArguments: true, windowsHide: true });
+      return r.status === 0;
     }
     if (process.platform === 'darwin') {
+      // Terminal.app is on every Mac. Zooming the window fills the screen without asking for Finder access.
       const cmd = `'${node}' '${self}' --play${fwd}; exit`.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-      spawn('osascript', ['-e', `tell application "Terminal" to do script "${cmd}"`,
-        '-e', 'tell application "Terminal" to activate'], { detached: true, stdio: 'ignore' }).unref();
-      return true;
+      const r = spawnSync('osascript', [
+        '-e', 'tell application "Terminal"',
+        '-e', 'activate',
+        '-e', `do script "${cmd}"`,
+        '-e', 'delay 0.3',
+        '-e', 'try',
+        '-e', 'set zoomed of front window to true',
+        '-e', 'end try',
+        '-e', 'end tell'], { stdio: 'ignore' });
+      return r.status === 0;
     }
     if (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) return false;
-    const terms = [['x-terminal-emulator', '-e'], ['gnome-terminal', '--'], ['konsole', '-e'],
-      ['xfce4-terminal', '-x'], ['kitty'], ['alacritty', '-e'], ['xterm', '-e']];
+    // Each entry: terminal, its fullscreen flag(s), and the flag that starts a command.
+    const terms = [['gnome-terminal', '--full-screen', '--'], ['konsole', '--fullscreen', '-e'],
+      ['xfce4-terminal', '--fullscreen', '-x'], ['kitty', '--start-as=fullscreen'],
+      ['alacritty', '-o', 'window.startup_mode="Fullscreen"', '-e'], ['xterm', '-fullscreen', '-e'],
+      ['x-terminal-emulator', '-e']];
     for (const [t, ...flag] of terms) {
       if (spawnSync('sh', ['-c', `command -v ${t}`]).status !== 0) continue;
       const rest = ['--play'].concat(name ? ['--name', name] : []);
@@ -60,7 +75,11 @@ function animate() {
     8: [' ███ ', '█   █', ' ███ ', '█   █', ' ███ '], 9: [' ███ ', '█   █', ' ████', '    █', ' ███ '],
     ' ': ['     ', '     ', '     ', '     ', '     '],
   };
-  const big = (s) => [0, 1, 2, 3, 4].map((r) => [...s].map((ch) => FONT[ch][r]).join(' '));
+  // Block letters; k > 1 doubles every pixel so the banner fills a fullscreen terminal.
+  const big = (s, k) => [0, 1, 2, 3, 4].flatMap((r) => {
+    const row = [...s].map((ch) => FONT[ch][r]).join(' ').replace(/./g, (c) => c.repeat(k));
+    return Array(k).fill(row);
+  });
   const words = ['HAPPY', 'NEW YEAR', String(year)];
   const wish = name ? `Happy New Year, ${name}!` : 'Wishing you a bright and happy year ahead!';
   const FPS = 20, BANNER_AT = 4 * FPS, END_AT = 12 * FPS;
@@ -90,8 +109,11 @@ function animate() {
       [...s].forEach((ch, i) => ch !== ' ' && put(x0 + i, y, ch, colorOf(i)));
     };
 
-    if (t < END_AT - 2 * FPS && Math.random() < (t < BANNER_AT ? 0.3 : 0.15)) {
-      rockets.push({ x: w * (0.1 + Math.random() * 0.8), y: h - 1, vy: -(0.7 + Math.random() * 0.5),
+    // Bigger screens get more rockets, faster climbs and wider bursts.
+    const z = Math.max(1, h / 30);
+    let chance = (t < BANNER_AT ? 0.3 : 0.15) * Math.max(1, w / 100);
+    for (; t < END_AT - 2 * FPS && Math.random() < chance; chance--) {
+      rockets.push({ x: w * (0.1 + Math.random() * 0.8), y: h - 1, vy: -(0.7 + Math.random() * 0.5) * z,
         top: 2 + Math.random() * h * 0.4, c: pick(COLORS) });
     }
     rockets = rockets.filter((r) => {
@@ -100,13 +122,13 @@ function animate() {
       if (r.y > r.top) return true;
       const n = 20 + ((Math.random() * 16) | 0);
       for (let i = 0; i < n; i++) {
-        const a = (Math.PI * 2 * i) / n, s = 0.5 + Math.random() * 0.8;
+        const a = (Math.PI * 2 * i) / n, s = (0.5 + Math.random() * 0.8) * z;
         sparks.push({ x: r.x, y: r.y, vx: Math.cos(a) * s * 2, vy: Math.sin(a) * s, life: 12 + ((Math.random() * 10) | 0), c: r.c });
       }
       return false;
     });
     sparks = sparks.filter((p) => {
-      p.x += p.vx; p.y += p.vy; p.vy += 0.06; p.vx *= 0.95; p.life--;
+      p.x += p.vx; p.y += p.vy; p.vy += 0.06 * z; p.vx *= 0.95; p.life--;
       put(p.x, p.y, p.life > 14 ? '*' : p.life > 6 ? '+' : '.', p.c);
       return p.life > 0;
     });
@@ -114,9 +136,10 @@ function animate() {
     if (t >= BANNER_AT) {
       const rainbow = (i) => COLORS[(i + t) % COLORS.length];
       if (w >= 50 && h >= 22) {
-        const lines = words.flatMap((wd, i) => (i ? [''] : []).concat(big(wd)));
+        const k = w >= 100 && h >= 42 ? 2 : 1;
+        const lines = words.flatMap((wd, i) => (i ? Array(k).fill('') : []).concat(big(wd, k)));
         let y = ((h - lines.length - 2) / 2) | 0;
-        for (const ln of lines) text(ln, y++, (i) => rainbow((i / 3) | 0));
+        for (const ln of lines) text(ln, y++, (i) => rainbow((i / (3 * k)) | 0));
         text(wish, y + 1, () => 97);
       } else {
         const y = ((h - 3) / 2) | 0;
